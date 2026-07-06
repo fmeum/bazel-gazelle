@@ -124,6 +124,32 @@ For example, if you use `# gazelle:alias_kind my_foo_binary foo_binary`, Gazelle
 
 Wrapper macros are commonly used to handle common boilerplate or to add deploy/release verbs, as described in the bazel [Verbs Tutorial](https://bazel.build/rules/verbs-tutorial).
 
+**Directive:** `# gazelle:non_empty_attrs kind attr1 attr2...`<br>
+**Default:** n/a<br>
+Declares additional attributes that mark a rule of the given `kind` as non-empty.
+
+When a language extension determines that a package no longer contains a buildable target, it emits an empty rule to remove the stale target. Gazelle merges that empty rule with any matching rule and then deletes the result if it is *empty*, i.e. if none of the kind's non-empty attributes (for `go_library`, those are `srcs`, `embed` and `deps`) are set.
+
+This is a problem for wrapper macros (see `alias_kind`) whose buildable content comes from attributes Gazelle does not know about — for example a macro that generates Go code from `.sql` inputs and therefore has `queries`/`schema` attributes but no `srcs`. Such a target looks empty to Gazelle and would be deleted, which in turn breaks the labels of everything that depended on it.
+
+`non_empty_attrs` fixes this by teaching Gazelle that a target is non-empty (and must not be deleted) when it has any of the listed attributes. The `kind` may be either a wrapper macro name (as declared with `alias_kind`) or an underlying rule kind. The listed attributes are added to — they do not replace — the kind's built-in non-empty attributes.
+
+For example, given:
+
+```
+# gazelle:alias_kind go_sqlc_library go_library
+# gazelle:non_empty_attrs go_sqlc_library queries schema
+
+go_sqlc_library(
+    name = "db",
+    importpath = "example.com/repo/path/to/db",  # keep
+    queries = [":query.sql"],
+    schema = [":schema.sql"],
+)
+```
+
+Gazelle keeps the `go_sqlc_library` target because it has `queries` and `schema` set. Note that this directive only controls whether a target is considered empty; it does not change how attributes are merged. Gazelle-managed attributes such as `importpath` are still stripped during merging unless preserved with a `# keep` comment, as shown above.
+
 **Directive:** `# gazelle:build_file_names name1,name2...`<br>
 **Default:** `BUILD.bazel,BUILD`<br>
 Comma-separated list of file names. Gazelle recognizes these files as Bazel build files. New files will use the first name in this list. Use this if your project contains non-Bazel files named `BUILD` (or `build` on case-insensitive file systems).

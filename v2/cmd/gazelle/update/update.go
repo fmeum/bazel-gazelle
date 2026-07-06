@@ -39,11 +39,11 @@ import (
 	"github.com/bazel-contrib/bazel-gazelle/v2/label"
 	"github.com/bazel-contrib/bazel-gazelle/v2/merger"
 	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
-	"github.com/bazelbuild/bazel-gazelle/walk"
 	"github.com/bazelbuild/bazel-gazelle/config"
 	"github.com/bazelbuild/bazel-gazelle/language"
 	"github.com/bazelbuild/bazel-gazelle/repo"
 	"github.com/bazelbuild/bazel-gazelle/resolve"
+	"github.com/bazelbuild/bazel-gazelle/walk"
 	"github.com/bazelbuild/buildtools/build"
 )
 
@@ -497,7 +497,7 @@ func Run(
 			}
 		} else {
 			merger.MergeFile(f, empty, gen, merger.PreResolve,
-				unionKindInfoMaps(kinds, mappedKindInfo),
+				withNonEmptyAttrs(unionKindInfoMaps(kinds, mappedKindInfo), c.AliasMap, c.KindsNonEmptyAttrs),
 				c.AliasMap,
 			)
 		}
@@ -556,7 +556,7 @@ func Run(
 			}
 		}
 		merger.MergeFile(v.file, v.empty, v.rules, merger.PostResolve,
-			unionKindInfoMaps(kinds, v.mappedKindInfo),
+			withNonEmptyAttrs(unionKindInfoMaps(kinds, v.mappedKindInfo), v.c.AliasMap, v.c.KindsNonEmptyAttrs),
 			v.c.AliasMap,
 		)
 	}
@@ -807,6 +807,47 @@ func unionKindInfoMaps(a, b map[string]rule.KindInfo) map[string]rule.KindInfo {
 	}
 	for k, v := range b {
 		result[k] = v
+	}
+	return result
+}
+
+// withNonEmptyAttrs returns a copy of kinds augmented with the per-kind
+// non-empty attribute overrides configured via # gazelle:non_empty_attrs.
+// For each overridden kind, the returned map contains a KindInfo whose
+// NonEmptyAttrs is the union of the base kind's NonEmptyAttrs and the
+// configured extra attributes. The base KindInfo of an aliased kind is
+// resolved through aliasMap, so an override may be keyed by either the alias
+// (e.g. "go_sqlc_library") or the underlying kind (e.g. "go_library"). If the
+// override map is empty, kinds is returned unchanged.
+func withNonEmptyAttrs(kinds map[string]rule.KindInfo, aliasMap map[string]string, overrides map[string]map[string]bool) map[string]rule.KindInfo {
+	if len(overrides) == 0 {
+		return kinds
+	}
+	result := make(map[string]rule.KindInfo, len(kinds)+len(overrides))
+	for k, v := range kinds {
+		result[k] = v
+	}
+	for kind, extra := range overrides {
+		if len(extra) == 0 {
+			continue
+		}
+		base, ok := kinds[kind]
+		if !ok {
+			if underlying, ok := aliasMap[kind]; ok {
+				base = kinds[underlying]
+			}
+		}
+		merged := make(map[string]bool, len(base.NonEmptyAttrs)+len(extra))
+		for a := range base.NonEmptyAttrs {
+			merged[a] = true
+		}
+		for a := range extra {
+			merged[a] = true
+		}
+		// base is a copy of the KindInfo struct, so replacing NonEmptyAttrs does
+		// not mutate the shared map in kinds.
+		base.NonEmptyAttrs = merged
+		result[kind] = base
 	}
 	return result
 }

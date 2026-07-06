@@ -102,6 +102,16 @@ type Config struct {
 	// the attrs for the macro calls. Configured via # gazelle:macro.
 	AliasMap map[string]string
 
+	// KindsNonEmptyAttrs maps a rule kind to a set of additional attribute
+	// names that mark a rule of that kind as non-empty. If a rule has any of
+	// these attributes set, Gazelle treats it as non-empty and will not delete
+	// it, even when none of the kind's built-in non-empty attributes are
+	// present. This is useful for wrapper macros (see AliasMap / alias_kind)
+	// whose buildable content comes from generated-file attributes (e.g. a
+	// macro that compiles ".sql" inputs and so has no "srcs"). Configured via
+	// # gazelle:non_empty_attrs.
+	KindsNonEmptyAttrs map[string]map[string]bool
+
 	// Repos is a list of repository rules declared in the main WORKSPACE file
 	// or in macros called by the main WORKSPACE file. This may affect rule
 	// generation and dependency resolution.
@@ -150,6 +160,16 @@ func (c *Config) Clone() *Config {
 	cc.KindMap = make(map[string]MappedKind)
 	for k, v := range c.KindMap {
 		cc.KindMap[k] = v
+	}
+	if c.KindsNonEmptyAttrs != nil {
+		cc.KindsNonEmptyAttrs = make(map[string]map[string]bool, len(c.KindsNonEmptyAttrs))
+		for kind, attrs := range c.KindsNonEmptyAttrs {
+			attrsCopy := make(map[string]bool, len(attrs))
+			for a := range attrs {
+				attrsCopy[a] = true
+			}
+			cc.KindsNonEmptyAttrs[kind] = attrsCopy
+		}
 	}
 	return &cc
 }
@@ -265,7 +285,7 @@ func (cc *CommonConfigurer) CheckFlags(fs *flag.FlagSet, c *Config) error {
 }
 
 func (cc *CommonConfigurer) KnownDirectives() []string {
-	return []string{"map_kind", "alias_kind", "lang"}
+	return []string{"map_kind", "alias_kind", "non_empty_attrs", "lang"}
 }
 
 func (cc *CommonConfigurer) Configure(ctx context.Context, args ConfigureArgs) error {
@@ -304,6 +324,25 @@ func (cc *CommonConfigurer) Configure(ctx context.Context, args ConfigureArgs) e
 				args.Config.AliasMap = make(map[string]string)
 			}
 			args.Config.AliasMap[aliasName] = underlyingKind
+
+		case "non_empty_attrs":
+			vals := strings.Fields(d.Value)
+			if len(vals) < 2 {
+				return fmt.Errorf("expected at least two arguments (gazelle:non_empty_attrs kind attr...), got %v", vals)
+			}
+
+			if args.Config.KindsNonEmptyAttrs == nil {
+				args.Config.KindsNonEmptyAttrs = make(map[string]map[string]bool)
+			}
+			kind := vals[0]
+			attrs := args.Config.KindsNonEmptyAttrs[kind]
+			if attrs == nil {
+				attrs = make(map[string]bool, len(vals)-1)
+				args.Config.KindsNonEmptyAttrs[kind] = attrs
+			}
+			for _, attr := range vals[1:] {
+				attrs[attr] = true
+			}
 
 		case "lang":
 			if len(d.Value) > 0 {

@@ -122,14 +122,19 @@ func MergeFile(oldFile *rule.File, emptyRules, genRules []*rule.Rule, phase Phas
 				continue
 			}
 			rule.MergeRules(emptyRule, oldRule, getMergeAttrs(emptyRule), oldFile.Path)
-			// Resolve aliased kinds to look up the correct KindInfo.
-			// e.g., if oldRule is "my_py_library" aliased to "py_library",
-			// use KindInfo for "py_library" to determine emptiness.
-			kindForInfo := oldRule.Kind()
-			if underlying, ok := aliasedKinds[kindForInfo]; ok {
-				kindForInfo = underlying
+			// Look up the KindInfo used to determine emptiness. Prefer an entry
+			// keyed by the rule's own kind, which may carry per-kind overrides
+			// such as extra non-empty attributes from # gazelle:non_empty_attrs.
+			// Otherwise resolve aliased kinds to the underlying kind, e.g. if
+			// oldRule is "my_py_library" aliased to "py_library", use the
+			// KindInfo for "py_library".
+			info, ok := kinds[oldRule.Kind()]
+			if !ok {
+				if underlying, ok := aliasedKinds[oldRule.Kind()]; ok {
+					info = kinds[underlying]
+				}
 			}
-			if oldRule.IsEmpty(kinds[kindForInfo]) {
+			if oldRule.IsEmpty(info) {
 				oldRule.Delete()
 			}
 		}

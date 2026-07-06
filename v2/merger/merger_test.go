@@ -34,6 +34,9 @@ import (
 type testCase struct {
 	desc, previous, current, empty, expected string
 	aliasedKinds                             map[string]string
+	// extraKinds is merged into testKinds for this case, allowing a case to
+	// register per-kind KindInfo overrides (e.g. extra non-empty attributes).
+	extraKinds map[string]rule.KindInfo
 }
 
 var testCases = []testCase{
@@ -1007,6 +1010,55 @@ my_go_library(
 		},
 	},
 	{
+		desc: "aliased kind with generated-file attrs is not deleted when marked non-empty",
+		previous: `
+load("//:defs.bzl", "go_sqlc_library")
+
+go_sqlc_library(
+    name = "db",
+    importpath = "example.com/repo/db",  # keep
+    queries = [":query.sql"],
+    schema = [":schema.sql"],
+)
+`,
+		empty: `
+go_library(name = "db")
+`,
+		// The rule has none of go_library's built-in non-empty attrs (srcs,
+		// embed, deps), but "queries"/"schema" are registered as non-empty
+		// attrs for go_sqlc_library, so it must be preserved rather than
+		// deleted. importpath is preserved via its "# keep" comment (the same
+		// idiom used to keep it stable across runs).
+		expected: `
+load("//:defs.bzl", "go_sqlc_library")
+
+go_sqlc_library(
+    name = "db",
+    importpath = "example.com/repo/db",  # keep
+    queries = [":query.sql"],
+    schema = [":schema.sql"],
+)
+`,
+		aliasedKinds: map[string]string{
+			"go_sqlc_library": "go_library",
+		},
+		extraKinds: map[string]rule.KindInfo{
+			"go_sqlc_library": {
+				NonEmptyAttrs: map[string]bool{
+					"srcs":    true,
+					"embed":   true,
+					"deps":    true,
+					"queries": true,
+					"schema":  true,
+				},
+				MergeableAttrs: map[string]bool{
+					"importpath": true,
+					"srcs":       true,
+				},
+			},
+		},
+	},
+	{
 		desc: "empty name rules with different kinds should not conflict",
 		previous: `
 exports_files(["foo.txt"])
@@ -1055,7 +1107,17 @@ func TestMergeFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", tc.desc, err)
 			}
-			merger.MergeFile(f, emptyFile.Rules, genFile.Rules, merger.PreResolve, testKinds, tc.aliasedKinds)
+			kinds := testKinds
+			if len(tc.extraKinds) > 0 {
+				kinds = make(map[string]rule.KindInfo, len(testKinds)+len(tc.extraKinds))
+				for k, v := range testKinds {
+					kinds[k] = v
+				}
+				for k, v := range tc.extraKinds {
+					kinds[k] = v
+				}
+			}
+			merger.MergeFile(f, emptyFile.Rules, genFile.Rules, merger.PreResolve, kinds, tc.aliasedKinds)
 			merger.FixLoads(f, testLoads)
 
 			want := tc.expected
