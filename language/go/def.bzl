@@ -9,9 +9,13 @@ load(
 def _std_package_list_impl(ctx):
     go = go_context(ctx)
     args = ctx.actions.args()
-    args.add_all([go.sdk.package_list, ctx.outputs.out])
+    args.add("-packages_txt", go.sdk.package_list)
+    args.add("-base", ctx.file.base)
+    if ctx.attr.missing_only:
+        args.add("-missing_only")
+    args.add("-out", ctx.outputs.out)
     ctx.actions.run(
-        inputs = [go.sdk.package_list],
+        inputs = [go.sdk.package_list, ctx.file.base],
         outputs = [ctx.outputs.out],
         executable = ctx.executable._gen_std_package_list,
         arguments = [args],
@@ -22,6 +26,15 @@ def _std_package_list_impl(ctx):
 std_package_list = rule(
     implementation = _std_package_list_impl,
     attrs = {
+        "base": attr.label(
+            allow_single_file = [".go"],
+            mandatory = True,
+            doc = "Existing package list whose entries are kept.",
+        ),
+        "missing_only": attr.bool(
+            doc = "Generate an init function that adds only the packages " +
+                  "missing from base, instead of a complete list.",
+        ),
         "out": attr.output(mandatory = True),
         "_gen_std_package_list": attr.label(
             default = "//language/go/gen_std_package_list",

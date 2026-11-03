@@ -202,8 +202,9 @@ This utility is intended to handle many of the steps to release a new version.
 		return err
 	}
 
+	// language/go/std_package_list.go isn't regenerated here: it's kept up to
+	// date by //language/go:std_package_list_diff_test.
 	cmd = exec.CommandContext(ctx, "bazel", "build",
-		"//language/go:std_package_list",
 		"//language/proto:known_go_imports",
 		"//language/proto:known_imports",
 		"//language/proto:known_proto_imports",
@@ -215,7 +216,6 @@ This utility is intended to handle many of the steps to release a new version.
 	}
 
 	generatedFiles := []string{
-		"language/go/std_package_list.go",
 		"language/proto/known_go_imports.go",
 		"language/proto/known_imports.go",
 		"language/proto/known_proto_imports.go",

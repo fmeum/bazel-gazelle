@@ -79,6 +79,21 @@ go_binary(
 			},
 			want: `go_binary(name = "dep")`,
 		}, {
+			desc: "std_newer_than_sdk",
+			old: buildFile{
+				content: `
+go_binary(
+    name = "dep",
+    _imports = [
+        "crypto/hpke",
+        "encoding/json/v2",
+        "uuid",
+    ],
+)
+`,
+			},
+			want: `go_binary(name = "dep")`,
+		}, {
 			desc: "self_import",
 			old: buildFile{content: `
 go_library(
@@ -998,6 +1013,25 @@ go_proto_library(
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 		})
+	}
+}
+
+func TestIsStandard(t *testing.T) {
+	for imp, want := range map[string]bool{
+		"fmt":              true,
+		"testing/synctest": true,
+		"encoding/json/v2": true,
+		"example.com/fmt":  false,
+		// Not importable from outside the standard library.
+		"internal/abi":                           false,
+		"crypto/internal/fips140/aes":            false,
+		"cmd/go":                                 false,
+		"vendor/golang.org/x/net/dns/dnsmessage": false,
+		"testdata":                               false,
+	} {
+		if got := IsStandard(imp); got != want {
+			t.Errorf("IsStandard(%q) = %v; want %v", imp, got, want)
+		}
 	}
 }
 

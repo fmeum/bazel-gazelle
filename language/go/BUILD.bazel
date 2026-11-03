@@ -6,12 +6,32 @@ load(":def.bzl", "std_package_list")
 
 # gazelle:exclude testdata
 
-# TODO(jayconrod): test that the checked-in static file matches the generated
-# file. The generated code is checked in so that Gazelle can still be built
-# with "go get".
+# std_package_list.go is checked in so that Gazelle can be built with the go
+# command, as go_repository does. When building with Bazel, sdk_std_packages.go
+# adds the public packages of the Go SDK that std_package_list.go is missing, so
+# that Gazelle recognizes the packages of newer Go releases.
+std_package_list(
+    name = "sdk_std_packages",
+    out = "sdk_std_packages.go",
+    base = "std_package_list.go",
+    missing_only = True,
+)
+
+# gazelle:exclude gen_std_package_list.go
 std_package_list(
     name = "std_package_list",
-    out = "std_package_list.go",
+    out = "gen_std_package_list.go",
+    base = "std_package_list.go",
+)
+
+# Fails if this repository's Go SDK has a public package that
+# std_package_list.go is missing. To fix, run
+# bazel build //language/go:std_package_list and copy
+# bazel-bin/language/go/gen_std_package_list.go to std_package_list.go.
+diff_test(
+    name = "std_package_list_diff_test",
+    file1 = ":gen_std_package_list.go",
+    file2 = "std_package_list.go",
 )
 
 # gazelle:exclude gen_platform_info.go
@@ -44,6 +64,7 @@ go_library(
         "package.go",
         "platform_info.go",
         "resolve.go",
+        "sdk_std_packages.go",
         "std_package_list.go",
         "stdlib_links.go",
         "update.go",
